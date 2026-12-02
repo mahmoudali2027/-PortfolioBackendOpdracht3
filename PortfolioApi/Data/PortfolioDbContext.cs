@@ -1,9 +1,11 @@
+using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using PortfolioApi.Models;
 
 namespace PortfolioApi.Data;
 
-public class PortfolioDbContext : DbContext
+// Beheert de inhoudstabellen en de Identity-tabellen in dezelfde database.
+public class PortfolioDbContext : IdentityDbContext<User>
 {
     public PortfolioDbContext(
         DbContextOptions<PortfolioDbContext> options)
@@ -11,11 +13,14 @@ public class PortfolioDbContext : DbContext
     {
     }
 
+    // De services gebruiken deze DbSets om projecten en blogposts te lezen en op te slaan.
     public DbSet<Project> Projects => Set<Project>();
     public DbSet<Blogpost> Blogposts => Set<Blogpost>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        // Past eerst de tabelinstellingen van Identity toe.
+        base.OnModelCreating(modelBuilder);
         modelBuilder.Entity<Project>(entity =>
         {
             entity.Property(p => p.Titel)

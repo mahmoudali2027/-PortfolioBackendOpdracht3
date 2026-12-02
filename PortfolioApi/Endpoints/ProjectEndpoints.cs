@@ -1,5 +1,3 @@
-
-
 using PortfolioApi.DTOs.Projects;
 using PortfolioApi.Models;
 using PortfolioApi.Services;
@@ -12,7 +10,7 @@ public static class ProjectEndpoints
     {
         var projects = app.MapGroup("/api/projects");
 
-        // 1. Bütün projeleri getir
+        // Leest de lijst via de service en zet de modellen om naar antwoord-DTO’s.
         projects.MapGet("/", async (IProjectService service) =>
         {
             var result = await service.GetAllAsync();
@@ -30,7 +28,7 @@ public static class ProjectEndpoints
             return Results.Ok(response);
         });
 
-        // 2. ID ile tek proje getir
+        // Zoekt één record op. Een onbekende Id geeft HTTP 404.
         projects.MapGet("/{id:int}", async (int id, IProjectService service) =>
         {
             var project = await service.GetByIdAsync(id);
@@ -51,7 +49,7 @@ public static class ProjectEndpoints
             });
         });
 
-        // 3. Yeni proje ekle
+        // Zet de gevalideerde invoer om naar een model en laat de service het opslaan.
         projects.MapPost("/", async (CreateProjectRequest request, IProjectService service) =>
         {
             var project = new Project
@@ -75,10 +73,14 @@ public static class ProjectEndpoints
                 Datum = created.Datum
             };
 
-            return Results.Created($"/api/projects/{created.Id}", response);
-        });
+          
 
-        // 4. Mevcut projeyi güncelle
+        return Results.Created($"/api/projects/{created.Id}", response);
+})
+// Controleert de policy uit Program.cs. Alleen Editor of Admin krijgt toegang.
+.RequireAuthorization("CanEditContent");
+
+        // Geeft de Id en nieuwe waarden aan de service om het record bij te werken.
         projects.MapPut("/{id:int}", async (
             int id,
             UpdateProjectRequest request,
@@ -98,9 +100,11 @@ public static class ProjectEndpoints
             return updated
                 ? Results.NoContent()
                 : Results.NotFound();
-        });
+        })
+// Controleert de policy uit Program.cs. Alleen Editor of Admin krijgt toegang.
+.RequireAuthorization("CanEditContent");
 
-        // 5. Projeyi sil
+        // Laat de service het record verwijderen.
         projects.MapDelete("/{id:int}", async (int id, IProjectService service) =>
         {
             var deleted = await service.DeleteAsync(id);
@@ -108,6 +112,8 @@ public static class ProjectEndpoints
             return deleted
                 ? Results.NoContent()
                 : Results.NotFound();
-        });
+        })
+// Controleert de policy uit Program.cs. Alleen Editor of Admin krijgt toegang.
+.RequireAuthorization("CanEditContent");
     }
 }

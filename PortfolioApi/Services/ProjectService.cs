@@ -1,4 +1,3 @@
-
 using Microsoft.EntityFrameworkCore;
 using PortfolioApi.Data;
 using PortfolioApi.Models;
@@ -14,7 +13,6 @@ public class ProjectService : IProjectService
         _db = db;
     }
 
-    // 1. Bütün projeleri getir (GET)
     public async Task<List<Project>> GetAllAsync()
     {
         return await _db.Projects
@@ -22,7 +20,6 @@ public class ProjectService : IProjectService
             .ToListAsync();
     }
 
-    // 2. ID ile bir proje getir (GET by ID)
     public async Task<Project?> GetByIdAsync(int id)
     {
         return await _db.Projects
@@ -30,7 +27,6 @@ public class ProjectService : IProjectService
             .FirstOrDefaultAsync(p => p.Id == id);
     }
 
-    // 3. Yeni proje ekle (POST)
     public async Task<Project> CreateAsync(Project project)
     {
         _db.Projects.Add(project);
@@ -39,7 +35,6 @@ public class ProjectService : IProjectService
         return project;
     }
 
-    // 4. Projeyi güncelle (PUT)
     public async Task<bool> UpdateAsync(int id, Project updatedProject)
     {
         var project = await _db.Projects.FindAsync(id);

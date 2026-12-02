@@ -13,7 +13,6 @@ public class BlogpostService : IBlogpostService
         _db = db;
     }
 
-    // Bütün blog yazılarını getir
     public async Task<List<Blogpost>> GetAllAsync()
     {
         return await _db.Blogposts
@@ -21,7 +20,6 @@ public class BlogpostService : IBlogpostService
             .ToListAsync();
     }
 
-    // ID ile tek blog yazısı getir
     public async Task<Blogpost?> GetByIdAsync(int id)
     {
         return await _db.Blogposts
@@ -29,7 +27,6 @@ public class BlogpostService : IBlogpostService
             .FirstOrDefaultAsync(b => b.Id == id);
     }
 
-    // Yeni blog yazısı ekle
     public async Task<Blogpost> CreateAsync(Blogpost blogpost)
     {
         _db.Blogposts.Add(blogpost);
@@ -38,7 +35,6 @@ public class BlogpostService : IBlogpostService
         return blogpost;
     }
 
-    // Blog yazısını güncelle
     public async Task<bool> UpdateAsync(int id, Blogpost updatedBlogpost)
     {
         var blogpost = await _db.Blogposts.FindAsync(id);
@@ -56,7 +52,6 @@ public class BlogpostService : IBlogpostService
         return true;
     }
 
-    // Blog yazısını sil
     public async Task<bool> DeleteAsync(int id)
     {
         var blogpost = await _db.Blogposts.FindAsync(id);

@@ -1,4 +1,3 @@
-
 using PortfolioApi.DTOs.Blogposts;
 using PortfolioApi.Models;
 using PortfolioApi.Services;
@@ -11,7 +10,7 @@ public static class BlogpostEndpoints
     {
         var blogposts = app.MapGroup("/api/blogposts");
 
-        // 1. Bütün blog yazılarını getir
+        // Leest de lijst via de service en zet de modellen om naar antwoord-DTO’s.
         blogposts.MapGet("/", async (IBlogpostService service) =>
         {
             var result = await service.GetAllAsync();
@@ -27,7 +26,7 @@ public static class BlogpostEndpoints
             return Results.Ok(response);
         });
 
-        // 2. ID ile tek blog yazısı getir
+        // Zoekt één record op. Een onbekende Id geeft HTTP 404.
         blogposts.MapGet("/{id:int}", async (int id, IBlogpostService service) =>
         {
             var blogpost = await service.GetByIdAsync(id);
@@ -46,7 +45,7 @@ public static class BlogpostEndpoints
             });
         });
 
-        // 3. Yeni blog yazısı ekle
+        // Zet de gevalideerde invoer om naar een model en laat de service het opslaan.
         blogposts.MapPost("/", async (
             CreateBlogpostRequest request,
             IBlogpostService service) =>
@@ -69,9 +68,11 @@ public static class BlogpostEndpoints
             };
 
             return Results.Created($"/api/blogposts/{created.Id}", response);
-        });
+        })
+// Controleert de policy uit Program.cs. Alleen Editor of Admin krijgt toegang.
+.RequireAuthorization("CanEditContent");
 
-        // 4. Blog yazısını güncelle
+        // Geeft de Id en nieuwe waarden aan de service om het record bij te werken.
         blogposts.MapPut("/{id:int}", async (
             int id,
             UpdateBlogpostRequest request,
@@ -89,9 +90,11 @@ public static class BlogpostEndpoints
             return updated
                 ? Results.NoContent()
                 : Results.NotFound();
-        });
+        })
+// Controleert de policy uit Program.cs. Alleen Editor of Admin krijgt toegang.
+.RequireAuthorization("CanEditContent");
 
-        // 5. Blog yazısını sil
+        // Laat de service het record verwijderen.
         blogposts.MapDelete("/{id:int}", async (
             int id,
             IBlogpostService service) =>
@@ -101,6 +104,8 @@ public static class BlogpostEndpoints
             return deleted
                 ? Results.NoContent()
                 : Results.NotFound();
-        });
+        })
+// Controleert de policy uit Program.cs. Alleen Editor of Admin krijgt toegang.
+.RequireAuthorization("CanEditContent");
     }
 }
