@@ -40,7 +40,7 @@ public static class IdentityRoleSeeder
             await userManager.AddToRoleAsync(editor, "Editor");
         }
 
-var editor2 = await userManager.FindByEmailAsync("editor2@example.com");
+var editor2 = await userManager.FindByEmailAsync("mahmoudaliii.nl@gmail.com");
 
 if (editor2 != null && !await userManager.IsInRoleAsync(editor2, "Editor"))
 {
@@ -60,7 +60,12 @@ if (admin2 != null && !await userManager.IsInRoleAsync(admin2, "Admin"))
 {
     await userManager.AddToRoleAsync(admin2, "Admin");
 }
+var admin3 = await userManager.FindByEmailAsync("mahmoudalii.nl@gmail.com");
 
+if (admin3 != null && !await userManager.IsInRoleAsync(admin3, "Admin"))
+{
+    await userManager.AddToRoleAsync(admin3, "Admin");
+}
 
     }
 }  

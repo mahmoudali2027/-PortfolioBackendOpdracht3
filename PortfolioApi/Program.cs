@@ -61,6 +61,8 @@ app.MapGroup("/identity").MapIdentityApi<User>();
 app.MapProjectEndpoints();
 app.MapBlogpostEndpoints();
 app.MapAuthEndpoints();
+app.MapCurrentUserEndpoints();
+app.MapLogoutEndpoints();
 if (app.Environment.IsDevelopment())
 {
     // Maakt ontbrekende rollen aan en geeft bestaande testaccounts hun rol.
@@ -69,4 +71,4 @@ if (app.Environment.IsDevelopment())
 
 app.Run();
 // Maakt Program bereikbaar voor WebApplicationFactory in de tests.
-public partial class Program { }
+    public partial class Program { }
