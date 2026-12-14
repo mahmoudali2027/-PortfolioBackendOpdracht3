@@ -12,6 +12,14 @@ jobs:
   backend-tests:
     name: Backend Tests
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CI_SQLSERVER_PASSWORD: ${{ secrets.CI_SQLSERVER_PASSWORD }}
+      SQL_CONTAINER: portfolio-ci-sql
+      Database__Provider: SqlServer
+      Database__ApplyMigrations: "false"
+      ASPNETCORE_ENVIRONMENT: Development
+      DOTNET_ENVIRONMENT: Development
 
     steps:
       - name: Download repository
@@ -22,8 +30,128 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      - name: Configure isolated test connection
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$CI_SQLSERVER_PASSWORD" ]]; then
+            echo "::error::Create the repository Actions secret CI_SQLSERVER_PASSWORD with a strong, test-only SQL Server password."
+            exit 1
+          fi
+          if [[ "$CI_SQLSERVER_PASSWORD" == *$'\n'* || "$CI_SQLSERVER_PASSWORD" == *$'\r'* ]]; then
+            echo "::error::CI_SQLSERVER_PASSWORD must be a single-line password."
+            exit 1
+          fi
+          # Escape quotes according to ADO.NET connection-string rules.
+          escaped_password=${CI_SQLSERVER_PASSWORD//\"/\"\"}
+          connection="Server=127.0.0.1,1433;Database=PortfolioPracticeTestDb;User ID=sa;Password=\"$escaped_password\";Encrypt=True;TrustServerCertificate=True;Connect Timeout=10;"
+          printf '::add-mask::%s\n' "$escaped_password"
+          printf '::add-mask::%s\n' "$connection"
+          printf 'TEST_SQLSERVER_CONNECTION_STRING=%s\n' "$connection" >> "$GITHUB_ENV"
+          printf 'ConnectionStrings__PortfolioDb=%s\n' "$connection" >> "$GITHUB_ENV"
+
+      - name: Start temporary SQL Server
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --detach --name "$SQL_CONTAINER" \
+            --publish 127.0.0.1:1433:1433 \
+            --env ACCEPT_EULA=Y \
+            --env MSSQL_PID=Developer \
+            --env MSSQL_SA_PASSWORD="$CI_SQLSERVER_PASSWORD" \
+            mcr.microsoft.com/mssql/server:2022-latest
+
+      - name: Wait for an authenticated SQL Server connection
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in {1..30}; do
+            echo "SQL Server connection attempt $attempt/30"
+            if docker exec --env SQLCMDPASSWORD="$CI_SQLSERVER_PASSWORD" "$SQL_CONTAINER" \
+              /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -l 3 -t 3 -b \
+              -Q "SET NOCOUNT ON; SELECT 1;"; then
+              echo "SQL Server is ready and SQL authentication succeeded."
+              exit 0
+            else
+              status=$?
+              echo "::warning::SQL Server connection attempt failed with exit code $status; retrying."
+            fi
+            if [[ "$(docker inspect --format '{{.State.Running}}' "$SQL_CONTAINER")" != "true" ]]; then
+              echo "::error::SQL Server stopped before becoming ready. See the SQL Server logs below."
+              exit 1
+            fi
+            sleep 2
+          done
+          echo "::error::SQL Server did not accept a connection after 30 attempts. Migrations and tests will not run."
+          exit 1
+
+      - name: Restore and build backend tests
+        run: |
+          dotnet restore PortfolioApi.Tests/PortfolioApi.Tests.csproj
+          dotnet build PortfolioApi.Tests/PortfolioApi.Tests.csproj --no-restore
+
+      - name: Create test database using existing SQL Server migrations
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Construct the SQL Server context directly: do not use the PostgreSQL design-time factory.
+          # This temporary tool is created only on the runner, not in the repository.
+          migration_dir="$RUNNER_TEMP/portfolio-ci-migrate"
+          dotnet new console --framework net10.0 --name PortfolioCiMigrate --output "$migration_dir" --no-restore
+          dotnet add "$migration_dir/PortfolioCiMigrate.csproj" reference "$GITHUB_WORKSPACE/PortfolioApi/PortfolioApi.csproj"
+          cat > "$migration_dir/Program.cs" <<'CSHARP'
+          using Microsoft.Data.SqlClient;
+          using Microsoft.EntityFrameworkCore;
+          using Microsoft.Extensions.Logging;
+          using PortfolioApi.Data;
+
+          var connection = Environment.GetEnvironmentVariable("TEST_SQLSERVER_CONNECTION_STRING")
+              ?? throw new InvalidOperationException("CI test connection is missing.");
+          var target = new SqlConnectionStringBuilder(connection);
+          if (target.DataSource != "127.0.0.1,1433" || target.InitialCatalog != "PortfolioPracticeTestDb")
+              throw new InvalidOperationException("Refusing to migrate anything except the temporary CI database.");
+
+          var options = new DbContextOptionsBuilder<PortfolioDbContext>()
+              .UseSqlServer(connection)
+              .LogTo(Console.WriteLine, LogLevel.Information)
+              .Options;
+          await using var db = new PortfolioDbContext(options);
+          Console.WriteLine("Applying SQL Server migrations to temporary PortfolioPracticeTestDb.");
+          await db.Database.MigrateAsync();
+          CSHARP
+          dotnet run --project "$migration_dir/PortfolioCiMigrate.csproj"
+
       - name: Run backend tests
-        run: dotnet test PortfolioApi.Tests/PortfolioApi.Tests.csproj
+        run: >-
+          dotnet test PortfolioApi.Tests/PortfolioApi.Tests.csproj
+          --no-build --no-restore
+          --logger "console;verbosity=normal"
+          --logger "trx;LogFileName=backend-tests.trx"
+          --results-directory "${{ runner.temp }}/portfolio-test-results"
+
+      - name: Show SQL Server logs on failure
+        if: failure()
+        shell: bash
+        run: |
+          if docker container inspect "$SQL_CONTAINER" > /dev/null 2>&1; then
+            docker logs "$SQL_CONTAINER"
+          fi
+
+      - name: Upload backend test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-test-results
+          path: ${{ runner.temp }}/portfolio-test-results/*.trx
+          if-no-files-found: ignore
+
+      - name: Remove temporary SQL Server
+        if: always()
+        shell: bash
+        run: |
+          if docker container inspect "$SQL_CONTAINER" > /dev/null 2>&1; then
+            docker rm --force "$SQL_CONTAINER"
+          fi
 
   frontend-build:
     name: React Production Build

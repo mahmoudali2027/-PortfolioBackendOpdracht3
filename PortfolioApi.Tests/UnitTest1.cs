@@ -18,9 +18,10 @@ public class UnitTest1
 {
     private const string TestPassword = "TestUser123!";
 
-    // Gebruikt een aparte SQL Server-database voor de tests.
-    private const string TestConnectionString =
-        "Server=localhost;Database=PortfolioPracticeTestDb;Trusted_Connection=True;TrustServerCertificate=True;";
+    // CI levert een eigen verbinding. Lokaal blijft de bestaande Windows-verbinding de standaard.
+    private static readonly string TestConnectionString =
+        Environment.GetEnvironmentVariable("TEST_SQLSERVER_CONNECTION_STRING")
+        ?? "Server=localhost;Database=PortfolioPracticeTestDb;Trusted_Connection=True;TrustServerCertificate=True;";
 
     // Start de API in een testomgeving met de testdatabase.
     private static WebApplicationFactory<Program> CreateTestApp()
