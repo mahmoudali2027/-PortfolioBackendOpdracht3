@@ -1,0 +1,66 @@
+name: wpfw-opdracht6
+
+services:
+  db:
+    image: postgres:17
+    ports:
+      - "127.0.0.1:5433:5432"
+    environment:
+      POSTGRES_DB: portfolio_opdracht6
+      POSTGRES_USER: portfolio
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets:
+      - postgres_password
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  api:
+    build:
+      context: ./PortfolioApi
+    environment:
+      # Alleen voor lokale ontwikkeling. Azure gebruikt Production zonder deze seeder-optie.
+      ASPNETCORE_ENVIRONMENT: Development
+      Identity__SeedDevelopmentUsers: "true"
+      Database__Provider: PostgreSql
+      Database__ApplyMigrations: "true"
+      Database__PostgreSql__Host: db
+      Database__PostgreSql__Port: "5432"
+      Database__PostgreSql__Database: portfolio_opdracht6
+      Database__PostgreSql__Username: portfolio
+      Database__PostgreSql__PasswordFile: /run/secrets/postgres_password
+      DataProtection__KeyPath: /var/portfolio/keys
+    secrets:
+      - postgres_password
+    volumes:
+      - api_keys:/var/portfolio/keys
+    ports:
+      - "127.0.0.1:5260:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+    ports:
+      - "127.0.0.1:8086:80"
+    volumes:
+      - ./docker/nginx.compose.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - api
+    restart: unless-stopped
+
+secrets:
+  postgres_password:
+    file: ./.secrets/postgres_password
+
+volumes:
+  postgres_data:
+  api_keys:

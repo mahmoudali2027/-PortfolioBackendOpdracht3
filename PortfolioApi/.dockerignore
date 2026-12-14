@@ -1,0 +1,12 @@
+bin/
+obj/
+.vs/
+.vscode/
+.git/
+.env
+.env.*
+
+# Local settings and secrets are provided at runtime.
+appsettings.Development.json
+appsettings.Local.json
+secrets.json

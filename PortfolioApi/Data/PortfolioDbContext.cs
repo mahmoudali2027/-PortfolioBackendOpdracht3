@@ -13,6 +13,12 @@ public class PortfolioDbContext : IdentityDbContext<User>
     {
     }
 
+    // De PostgreSQL-context gebruikt dezelfde modellen met eigen providerinstellingen.
+    protected PortfolioDbContext(DbContextOptions options)
+        : base(options)
+    {
+    }
+
     // De services gebruiken deze DbSets om projecten en blogposts te lezen en op te slaan.
     public DbSet<Project> Projects => Set<Project>();
     public DbSet<Blogpost> Blogposts => Set<Blogpost>();
