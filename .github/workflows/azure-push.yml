@@ -1,0 +1,77 @@
+name: Azure Docker Push
+
+# Alleen handmatig; geen Azure-push bij een normale push of pull request.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Voorkomt dat twee handmatige runs tegelijk de latest-tags overschrijven.
+concurrency:
+  group: portfolio-acr-push
+  cancel-in-progress: false
+
+jobs:
+  push-images:
+    name: Build and push API and frontend to ACR
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      REGISTRY: wpfwportfolio2026-dah2hdfshcefb4h3.azurecr.io
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check required ACR secrets
+        shell: bash
+        env:
+          ACR_USERNAME: ${{ secrets.ACR_USERNAME }}
+          ACR_PASSWORD: ${{ secrets.ACR_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$ACR_USERNAME" || -z "$ACR_PASSWORD" ]]; then
+            echo "::error::Configure the repository Actions secrets ACR_USERNAME and ACR_PASSWORD. Secret values are never printed."
+            exit 1
+          fi
+          if ! getent ahosts "$REGISTRY" > /dev/null; then
+            echo "::error::ACR hostname cannot be resolved. Verify the Login server field in Azure Registry Overview."
+            exit 1
+          fi
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Login to Azure Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ secrets.ACR_USERNAME }}
+          password: ${{ secrets.ACR_PASSWORD }}
+          logout: true
+
+      - name: Build and push backend
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ./PortfolioApi
+          file: ./PortfolioApi/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/portfolio-api:latest
+            ${{ env.REGISTRY }}/portfolio-api:${{ github.sha }}
+
+      - name: Build and push frontend
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ./frontend
+          file: ./frontend/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/portfolio-frontend:latest
+            ${{ env.REGISTRY }}/portfolio-frontend:${{ github.sha }}
