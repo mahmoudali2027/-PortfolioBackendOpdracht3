@@ -1,5 +1,4 @@
-
-name: Portfolio CI
+name: Portfolio CI en CD
 
 on:
   push:
@@ -8,11 +7,21 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: portfolio-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  REGISTRY: wpfwportfolio2026-dah2hdfshcefb4h3.azurecr.io
+
 jobs:
-  backend-tests:
-    name: Backend Tests
+  verify:
+    name: Verify backend tests and React build
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     env:
       CI_SQLSERVER_PASSWORD: ${{ secrets.CI_SQLSERVER_PASSWORD }}
       SQL_CONTAINER: portfolio-ci-sql
@@ -129,6 +138,19 @@ jobs:
           --logger "trx;LogFileName=backend-tests.trx"
           --results-directory "${{ runner.temp }}/portfolio-test-results"
 
+      - name: Install Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: React production build
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+
       - name: Show SQL Server logs on failure
         if: failure()
         shell: bash
@@ -153,27 +175,115 @@ jobs:
             docker rm --force "$SQL_CONTAINER"
           fi
 
-  frontend-build:
-    name: React Production Build
+  publish:
+    name: Publish API and frontend images
+    needs: verify
+    # Publiceren blijft handmatig en staat uit tot Azure bewust is ingericht.
+    if: vars.ENABLE_AZURE_DEPLOYMENT == 'true' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-
-    defaults:
-      run:
-        working-directory: frontend
-
+    timeout-minutes: 30
+    environment: azure
     steps:
-      - name: Download repository
-        uses: actions/checkout@v4
-
-      - name: Install Node.js 22
-        uses: actions/setup-node@v4
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          persist-credentials: false
+      - name: Check ACR secrets
+        shell: bash
+        env:
+          ACR_USERNAME: ${{ secrets.ACR_USERNAME }}
+          ACR_PASSWORD: ${{ secrets.ACR_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$ACR_USERNAME" || -z "$ACR_PASSWORD" ]]; then
+            echo "::error::Configure ACR_USERNAME and ACR_PASSWORD. Values are not printed."
+            exit 1
+          fi
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Login to ACR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ secrets.ACR_USERNAME }}
+          password: ${{ secrets.ACR_PASSWORD }}
+          logout: true
+      - name: Build and push backend
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ./PortfolioApi
+          file: ./PortfolioApi/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/portfolio-api:latest
+            ${{ env.REGISTRY }}/portfolio-api:${{ github.sha }}
+      - name: Build and push frontend
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ./frontend
+          file: ./frontend/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/portfolio-frontend:latest
+            ${{ env.REGISTRY }}/portfolio-frontend:${{ github.sha }}
 
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build React
-        run: npm run build
+  deploy:
+    name: Update existing Azure Container Apps
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: azure
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      RESOURCE_GROUP: ${{ vars.RESOURCE_GROUP }}
+      API_APP: ${{ vars.API_APP }}
+      WEB_APP: ${{ vars.WEB_APP }}
+      AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+    steps:
+      - name: Check deployment variables
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in RESOURCE_GROUP API_APP WEB_APP AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Missing Azure environment variable: $name. Complete docs/AZURE_STAPPEN.md first."
+              exit 1
+            fi
+          done
+      - name: Login to Azure with OIDC
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Update backend image
+        shell: bash
+        run: |
+          set -euo pipefail
+          az containerapp ingress enable -g "$RESOURCE_GROUP" -n "$API_APP"             --type internal --target-port 8080 --transport auto --output none
+          az containerapp update -g "$RESOURCE_GROUP" -n "$API_APP"             --image "$REGISTRY/portfolio-api:$GITHUB_SHA" --output none
+      - name: Update frontend image and API origin
+        shell: bash
+        run: |
+          set -euo pipefail
+          API_HOST=$(az containerapp show -g "$RESOURCE_GROUP" -n "$API_APP"             --query properties.configuration.ingress.fqdn -o tsv)
+          if [[ -z "$API_HOST" ]]; then
+            echo "::error::The existing API Container App has no ingress hostname."
+            exit 1
+          fi
+          az containerapp ingress enable -g "$RESOURCE_GROUP" -n "$WEB_APP"             --type external --target-port 80 --transport auto --output none
+          az containerapp update -g "$RESOURCE_GROUP" -n "$WEB_APP"             --image "$REGISTRY/portfolio-frontend:$GITHUB_SHA"             --set-env-vars "API_ORIGIN=https://$API_HOST" --output none
+      - name: Check public website and API
+        shell: bash
+        run: |
+          set -euo pipefail
+          WEB_HOST=$(az containerapp show -g "$RESOURCE_GROUP" -n "$WEB_APP"             --query properties.configuration.ingress.fqdn -o tsv)
+          curl --fail --show-error --retry 10 --retry-delay 5 --retry-all-errors             --connect-timeout 10 --max-time 30 "https://$WEB_HOST/" --output /dev/null
+          curl --fail --show-error --retry 10 --retry-delay 5 --retry-all-errors             --connect-timeout 10 --max-time 30 "https://$WEB_HOST/api/projects" --output /dev/null
+          printf 'Website: https://%s\nCommit: %s\n' "$WEB_HOST" "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"

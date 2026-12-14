@@ -8,7 +8,8 @@ public static class ProjectEndpoints
 {
     public static void MapProjectEndpoints(this WebApplication app)
     {
-        var projects = app.MapGroup("/api/projects");
+        var projects = app.MapGroup("/api/projects")
+            .AddEndpointFilter(SecurityEndpoints.ValidateCsrfAsync);
 
         // Leest de lijst via de service en zet de modellen om naar antwoord-DTO’s.
         projects.MapGet("/", async (IProjectService service) =>

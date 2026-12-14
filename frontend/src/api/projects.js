@@ -1,6 +1,8 @@
+import { fetchWithCsrf } from "./client.js";
+
 
 async function request(url, options = {}) {
-  const response = await fetch(url, {
+  const response = await fetchWithCsrf(url, {
     credentials: "include",
     ...options,
     headers: {

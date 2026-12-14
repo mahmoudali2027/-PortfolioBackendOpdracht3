@@ -60,6 +60,14 @@ public class UnitTest1
         return client;
     }
 
+    // Net als React vraagt de testclient voor een schrijfactie een actueel token op.
+    private static async Task PrepareCsrfAsync(HttpClient client)
+    {
+        var security = await client.GetFromJsonAsync<JsonElement>("/api/security/csrf");
+        client.DefaultRequestHeaders.Remove("X-CSRF-TOKEN");
+        client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", security.GetProperty("token").GetString());
+    }
+
     // Voorbeeldgegevens voor een project in de tests.
     private static object Project(string title) => new
     {
@@ -84,6 +92,8 @@ public class UnitTest1
     {
         var email = $"gast_{Guid.NewGuid():N}@example.com";
 
+        await PrepareCsrfAsync(client);
+
         var response = await client.PostAsJsonAsync(
             "/auth/register",
             new { email, password = TestPassword });
@@ -97,6 +107,7 @@ public class UnitTest1
     private static async Task LoginAsync(
         HttpClient client, string email, string password)
     {
+        await PrepareCsrfAsync(client);
         var response = await client.PostAsJsonAsync(
             "/identity/login?useCookies=true",
             new { email, password });
@@ -137,6 +148,7 @@ public class UnitTest1
     private static async Task<int> CreateAsync(
         HttpClient client, string route, object data)
     {
+        await PrepareCsrfAsync(client);
         var response = await client.PostAsJsonAsync(route, data);
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
@@ -245,6 +257,7 @@ public class UnitTest1
         var client = CreateTestClient(app);
 
         // Act
+        await PrepareCsrfAsync(client);
         var response = await client.PostAsJsonAsync(
             "/api/projects", Project("Unauthorized Project"));
 
@@ -261,6 +274,7 @@ public class UnitTest1
         var client = CreateTestClient(app);
 
         // Act
+        await PrepareCsrfAsync(client);
         var response = await client.PostAsJsonAsync(
             "/api/blogposts", Blogpost("Unauthorized Blogpost"));
 
@@ -280,6 +294,7 @@ public class UnitTest1
         await LoginAsync(client, email, password);
 
         // Act
+        await PrepareCsrfAsync(client);
         var response = await client.PostAsJsonAsync(
             "/api/projects", Project("Gast Project"));
 
@@ -299,6 +314,7 @@ public class UnitTest1
         await LoginAsync(client, email, password);
 
         // Act
+        await PrepareCsrfAsync(client);
         var response = await client.PostAsJsonAsync(
             "/api/blogposts", Blogpost("Gast Blogpost"));
 
@@ -317,6 +333,7 @@ public class UnitTest1
         var email = $"register_{Guid.NewGuid():N}@example.com";
 
         // Act
+        await PrepareCsrfAsync(client);
         var response = await client.PostAsJsonAsync(
             "/auth/register",
             new { email, password = TestPassword });
@@ -346,6 +363,7 @@ public class UnitTest1
         var (email, password) = await RegisterGastAsync(client);
 
         // Act
+        await PrepareCsrfAsync(client);
         var response = await client.PostAsJsonAsync(
             "/identity/login?useCookies=true",
             new { email, password });
@@ -364,6 +382,7 @@ public class UnitTest1
         await using (app)
         {
             // Act
+            await PrepareCsrfAsync(client);
             var response = await client.PostAsJsonAsync(
                 "/api/projects", Project("Editor Project"));
 
@@ -382,6 +401,7 @@ public class UnitTest1
         await using (app)
         {
             // Act
+            await PrepareCsrfAsync(client);
             var response = await client.PostAsJsonAsync(
                 "/api/blogposts", Blogpost("Admin Blogpost"));
 
@@ -445,6 +465,7 @@ public class UnitTest1
                 client, "/api/projects", Project("Voor update"));
 
             // Act
+            await PrepareCsrfAsync(client);
             var response = await client.PutAsJsonAsync(
                 $"/api/projects/{id}", Project("Na update"));
 
@@ -478,6 +499,7 @@ public class UnitTest1
                 client, "/api/blogposts", Blogpost("Voor update"));
 
             // Act
+            await PrepareCsrfAsync(client);
             var response = await client.PutAsJsonAsync(
                 $"/api/blogposts/{id}", Blogpost("Na update"));
 
@@ -511,6 +533,7 @@ public class UnitTest1
                 client, "/api/projects", Project("Delete Project"));
 
             // Act
+            await PrepareCsrfAsync(client);
             var response = await client.DeleteAsync(
                 $"/api/projects/{id}");
 
@@ -537,6 +560,7 @@ public class UnitTest1
                 client, "/api/blogposts", Blogpost("Delete Blogpost"));
 
             // Act
+            await PrepareCsrfAsync(client);
             var response = await client.DeleteAsync(
                 $"/api/blogposts/{id}");
 

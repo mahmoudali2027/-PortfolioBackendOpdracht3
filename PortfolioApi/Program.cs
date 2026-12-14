@@ -22,24 +22,39 @@ var applyPostgreSqlMigrations = usePostgreSql &&
 
 if (usePostgreSql)
 {
+    var azureConnection = builder.Configuration.GetConnectionString("PortfolioPostgreSql");
     var postgres = builder.Configuration.GetSection("Database:PostgreSql");
-    var passwordFile = postgres["PasswordFile"]
-        ?? throw new InvalidOperationException("Configure Database:PostgreSql:PasswordFile for Docker.");
-    var password = File.ReadAllText(passwordFile).TrimEnd('\r', '\n');
-    if (string.IsNullOrWhiteSpace(password))
-        throw new InvalidOperationException("The PostgreSQL password file is empty.");
-
-    var connection = new NpgsqlConnectionStringBuilder
+    string postgresConnection;
+    if (!string.IsNullOrWhiteSpace(azureConnection))
     {
-        Host = postgres["Host"] ?? "db",
-        Port = postgres.GetValue("Port", 5432),
-        Database = postgres["Database"] ?? "portfolio_opdracht6",
-        Username = postgres["Username"] ?? "portfolio",
-        Password = password
-    };
+        // Azure levert deze verbinding via een secret, niet via een bestand in de image.
+        var azureSettings = new NpgsqlConnectionStringBuilder(azureConnection);
+        if (!builder.Environment.IsDevelopment() && azureSettings.SslMode != SslMode.VerifyFull)
+            throw new InvalidOperationException("Use SSL Mode=VerifyFull for the hosted PostgreSQL connection.");
+        postgresConnection = azureSettings.ConnectionString;
+    }
+    else
+    {
+        var passwordFile = postgres["PasswordFile"]
+            ?? throw new InvalidOperationException("Configure Database:PostgreSql:PasswordFile for Docker.");
+        var password = File.ReadAllText(passwordFile).TrimEnd('\r', '\n');
+        if (string.IsNullOrWhiteSpace(password))
+            throw new InvalidOperationException("The PostgreSQL password file is empty.");
+
+        var connection = new NpgsqlConnectionStringBuilder
+        {
+            Host = postgres["Host"] ?? "db",
+            Port = postgres.GetValue("Port", 5432),
+            Database = postgres["Database"] ?? "portfolio_opdracht6",
+            Username = postgres["Username"] ?? "portfolio",
+            Password = password
+        };
+
+        postgresConnection = connection.ConnectionString;
+    }
 
     builder.Services.AddDbContext<PortfolioDbContext, PostgreSqlPortfolioDbContext>(options =>
-        options.UseNpgsql(connection.ConnectionString, settings => settings.SetPostgresVersion(17, 0)));
+        options.UseNpgsql(postgresConnection, settings => settings.SetPostgresVersion(17, 0)));
 
     // De twee lokale omgevingen krijgen een eigen cookie en Docker bewaart de sleutels in een volume.
     builder.Services.ConfigureApplicationCookie(options => options.Cookie.Name = ".Portfolio.Opdracht6");
@@ -67,6 +82,24 @@ else
     .AddIdentityApiEndpoints<User>()
     .AddRoles<IdentityRole>()
     .AddEntityFrameworkStores<PortfolioDbContext>();
+
+// De browser kan de Identity-cookie niet uitlezen. Production stuurt haar alleen via HTTPS.
+var securePolicy = builder.Environment.IsDevelopment()
+    ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
+builder.Services.ConfigureApplicationCookie(options =>
+{
+    options.Cookie.HttpOnly = true;
+    options.Cookie.SameSite = SameSiteMode.Lax;
+    options.Cookie.SecurePolicy = securePolicy;
+});
+builder.Services.AddAntiforgery(options =>
+{
+    options.HeaderName = "X-CSRF-TOKEN";
+    options.Cookie.Name = ".Portfolio.Antiforgery";
+    options.Cookie.HttpOnly = true;
+    options.Cookie.SameSite = SameSiteMode.Lax;
+    options.Cookie.SecurePolicy = securePolicy;
+});
 
 builder.Services.AddAuthentication();
 // De policy geeft Editor of Admin toegang tot het wijzigen van inhoud.
@@ -115,9 +148,12 @@ app.UseHttpsRedirection();
 
 
 // Voegt de standaard Identity-routes toe, waaronder de loginroute.
-app.MapGroup("/identity").MapIdentityApi<User>();
+app.MapGroup("/identity")
+    .AddEndpointFilter(SecurityEndpoints.ValidateCsrfAsync)
+    .MapIdentityApi<User>();
 
 // Sluit de routes voor projecten, blogposts en registratie aan.
+app.MapSecurityEndpoints();
 app.MapProjectEndpoints();
 app.MapBlogpostEndpoints();
 app.MapAuthEndpoints();

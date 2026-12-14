@@ -8,7 +8,8 @@ public static class BlogpostEndpoints
 {
     public static void MapBlogpostEndpoints(this WebApplication app)
     {
-        var blogposts = app.MapGroup("/api/blogposts");
+        var blogposts = app.MapGroup("/api/blogposts")
+            .AddEndpointFilter(SecurityEndpoints.ValidateCsrfAsync);
 
         // Leest de lijst via de service en zet de modellen om naar antwoord-DTO’s.
         blogposts.MapGet("/", async (IBlogpostService service) =>

@@ -17,6 +17,7 @@ public static class LogoutEndpoints
                 message = "Uitloggen gelukt."
             });
         })
-        .RequireAuthorization();
+        .RequireAuthorization()
+        .AddEndpointFilter(SecurityEndpoints.ValidateCsrfAsync);
     }
 }

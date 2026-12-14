@@ -416,11 +416,9 @@ De drie services zijn `frontend`, `api` en `db`:
 
 - Frontend: http://localhost:8086
 - API: http://localhost:5260/api/projects
-- PostgreSQL is alleen bereikbaar binnen het Compose-netwerk als `db:5432`.
+- PostgreSQL gebruikt intern `db:5432` en is lokaal voor pgAdmin bereikbaar op `127.0.0.1:5433`.
 
-De afzonderlijke Nginx-configuratie in `docker/nginx.compose.conf` stuurt
-`/api`, `/auth` en `/identity` naar `api:8080`. De bestaande Vite-proxy en
-standalone Nginx-configuratie blijven beschikbaar voor lokaal SQL Server-gebruik.
+De frontend gebruikt één Nginx-template met `API_ORIGIN`. Compose stelt die in op `http://api:8080`; Azure gebruikt de interne HTTPS-hostnaam van de API. De bestaande routes en Vite-proxy blijven behouden.
 
 ### Eigen gegevens en Identity
 
@@ -541,3 +539,31 @@ past nooit automatisch SQL Server-migrations toe. De oude SQL Server-migrations
 zijn behouden. De datumvelden voor projecten en blogposts gebruiken in PostgreSQL
 een timestamp zonder tijdzone, passend bij de bestaande SQL Server datetime2-
 betekenis. De API accepteert daarbij ook de bestaande JSON-datums met een Z.
+
+## Opdracht 6 publicatie volgens het lesvoorbeeld
+
+De voorbereide workflow heeft één keten: `verify` (18 SQL Server-tests en React-build) → `publish` (twee ACR-images) → `deploy` (bestaande Container Apps bijwerken).
+Publiceren staat standaard uit en vereist zowel repository-variable `ENABLE_AZURE_DEPLOYMENT=true` als een handmatige run vanaf `main`.
+De bestaande losse Azure-pushworkflow is hierin opgenomen. Zie [Azure-plan en stappen](docs/AZURE_STAPPEN.md).
+Dit document bewijst geen uitgevoerde Azure-deployment. Alleen ACR is tot nu toe bevestigd; de overige resources en twee versies moeten nog worden uitgevoerd en aangetoond.
+
+React haalt voor iedere schrijfactie `/api/security/csrf` op en stuurt `X-CSRF-TOKEN` mee.
+Minimal API valideert dat token via een endpointfilter. Login, rollen en de bestaande routes blijven werken.
+In Production zijn sessie- en antiforgery-cookies Secure en HttpOnly. Voor lokaal HTTP gebruikt Development SameAsRequest.
+De 18 bestaande testscenario's blijven gelijk; hun client bereidt vóór schrijfacties hetzelfde CSRF-token voor als React.
+
+```mermaid
+flowchart LR
+  Browser[Browser] -->|HTTPS| Web[Azure frontend container Nginx]
+  Web -->|HTTPS interne ingress| API[Azure API container Minimal API]
+  API -->|TLS| DB[(Beheerde PostgreSQL)]
+  Verify[GitHub verify] --> Publish[Build en push images]
+  Publish --> ACR[Azure Container Registry]
+  Publish --> Deploy[Update Container Apps]
+  ACR -. image pull .-> Web
+  ACR -. image pull .-> API
+```
+
+Deze architectuur is het doel voor Azure, niet een bevestiging dat die resources al draaien.
+De frontendproxy houdt de browser op één origin; de beheerde database bewaart gegevens onafhankelijk van nieuwe app-images.
+Er is geen nieuwe applicatiemigration toegevoegd en bestaande SQL Server- en PostgreSQL-migrations blijven behouden.

@@ -1,6 +1,8 @@
+import { fetchWithCsrf } from "./client.js";
+
 // Yeni kullanıcı kaydı
 export async function register(email, password) {
-  const response = await fetch("/auth/register", {
+  const response = await fetchWithCsrf("/auth/register", {
     method: "POST",
     headers: {
       "Content-Type": "application/json"
@@ -17,7 +19,7 @@ export async function register(email, password) {
 
 // Kullanıcı girişi
 export async function login(email, password) {
-  const response = await fetch("/identity/login?useCookies=true", {
+  const response = await fetchWithCsrf("/identity/login?useCookies=true", {
     method: "POST",
     headers: {
       "Content-Type": "application/json"
@@ -34,7 +36,7 @@ export async function login(email, password) {
 }
 // Giriş yapan kullanıcının bilgilerini getirir
 export async function getCurrentUser() {
-  const response = await fetch("/auth/me", {
+  const response = await fetchWithCsrf("/auth/me", {
     credentials: "include"
   });
 
@@ -52,7 +54,7 @@ export async function getCurrentUser() {
 
 // Kullanıcının oturumunu kapatır
 export async function logout() {
-  const response = await fetch("/auth/logout", {
+  const response = await fetchWithCsrf("/auth/logout", {
     method: "POST",
     credentials: "include"
   });

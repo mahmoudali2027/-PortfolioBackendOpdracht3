@@ -12,7 +12,8 @@ public static class AuthEndpoints
     // Program.cs roept deze methode aan om de registratieroute toe te voegen.
     public static void MapAuthEndpoints(this WebApplication app)
     {
-        var auth = app.MapGroup("/auth");
+        var auth = app.MapGroup("/auth")
+            .AddEndpointFilter(SecurityEndpoints.ValidateCsrfAsync);
 
         // Verwerkt POST /auth/register. ASP.NET Core vult request uit de JSON en levert UserManager via DI.
         auth.MapPost("/register", async (
